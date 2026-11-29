@@ -125,7 +125,7 @@ fn is_valid_encoding_of_a_leanisa_program(stacked_bytecode: &[u64]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::OP_XOR;
+    use crate::layout::{OP_JUMP, OP_MUL, OP_SET, OP_XOR};
     use crate::multilinear::multilinear_eval;
 
     #[test]
@@ -148,6 +148,82 @@ mod tests {
             let words: Vec<K> = stacked_bytecode.iter().map(|&word| K(word)).collect();
             let bytecode = Bytecode::new(&stacked_bytecode).expect("a program");
             assert_eq!(bytecode.evaluate(&point), multilinear_eval(&words, &point));
+        }
+    }
+
+    /// Exactly the encodings of a program are accepted: every rule of `is_valid_encoding_of_a_leanisa_program` but the
+    /// 2^30-instruction cap, which no test table can reach, refuses a table that breaks it alone.
+    #[test]
+    fn only_the_encoding_of_a_program_is_a_bytecode() {
+        // One instruction: sixteen slots, slot 3 its opcode.
+        let instruction = |opcode: usize, slots: &[(usize, u64)]| {
+            let mut words = vec![0u64; 1 << BUS_BITS];
+            words[3] = 1 << opcode;
+            for &(slot, word) in slots {
+                words[slot] = word;
+            }
+            words
+        };
+        // Instructions side by side: slot `s` of instruction `pc` is word `s * n + pc`.
+        let program = |instructions: &[Vec<u64>]| {
+            let n = instructions.len();
+            let mut words = vec![0u64; n << BUS_BITS];
+            for (pc, instruction) in instructions.iter().enumerate() {
+                for (slot, &word) in instruction.iter().enumerate() {
+                    words[slot * n + pc] = word;
+                }
+            }
+            words
+        };
+        let operands = [(4, 7), (5, 8), (6, 9)];
+        let accepted = [
+            instruction(OP_XOR, &operands),
+            instruction(OP_DEREF, &[(4, 7), (7, 1)]),
+            instruction(OP_DEREF, &[(8, 1)]),
+            instruction(OP_KECCAK, &[(11, 5), (12, 1), (13, 1), (14, 1), (15, 1)]),
+            instruction(OP_KECCAK, &[(14, 1)]),
+            program(&[instruction(OP_XOR, &operands), instruction(OP_JUMP, &[(6, 3)])]),
+        ];
+        for words in accepted {
+            assert!(Bytecode::new(&words).is_ok(), "{words:?}");
+        }
+        let refused = [
+            ("slot 0 set", instruction(OP_XOR, &[(0, 1)])),
+            ("slot 2 set", instruction(OP_XOR, &[(2, 1)])),
+            ("no opcode", instruction(OP_XOR, &[(3, 0)])),
+            ("two opcodes", instruction(OP_XOR, &[(3, 1 << OP_XOR | 1 << OP_MUL)])),
+            (
+                "an opcode past KECCAK",
+                instruction(OP_XOR, &[(3, 1 << (OP_KECCAK + 1))]),
+            ),
+            ("XOR's slot 7 set", instruction(OP_XOR, &[(7, 1)])),
+            ("SET's slot 15 set", instruction(OP_SET, &[(15, 1)])),
+            ("DEREF's flags both set", instruction(OP_DEREF, &[(7, 1), (8, 1)])),
+            ("DEREF's flag not a bit", instruction(OP_DEREF, &[(7, 2)])),
+            ("DEREF's slot 9 set", instruction(OP_DEREF, &[(9, 1)])),
+            ("KECCAK's input layout not a bit", instruction(OP_KECCAK, &[(12, 2)])),
+            ("KECCAK's output layout not a bit", instruction(OP_KECCAK, &[(13, 2)])),
+            (
+                "KECCAK writing all cells but not two",
+                instruction(OP_KECCAK, &[(15, 1)]),
+            ),
+            ("no instruction", vec![]),
+            (
+                "a table not sixteen slots wide",
+                instruction(OP_XOR, &operands)[..15].to_vec(),
+            ),
+            ("three instructions", program(&vec![instruction(OP_XOR, &operands); 3])),
+            (
+                "a word past the last instruction",
+                [instruction(OP_XOR, &operands), vec![0]].concat(),
+            ),
+        ];
+        for (what, words) in refused {
+            assert_eq!(
+                Bytecode::new(&words).err(),
+                Some(VerifierError::BytecodeShape),
+                "{what}"
+            );
         }
     }
 }

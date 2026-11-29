@@ -5,7 +5,7 @@
 use crate::fixture::fixture;
 use fiat_shamir::grinding_bits;
 use lean_vm_core::cpu::prove;
-use verifier::{E, VerifierError, replay_unchecked, verify_execution};
+use verifier::{E, K, Proof, VerifierError, replay_unchecked, verify_execution};
 
 /// The replay reads out of an honest proof what verifying it leaves.
 #[test]
@@ -40,7 +40,9 @@ fn verifies_at_every_rate() {
 }
 
 /// A tampered scalar fails the check that reads it: a high limb on an announced size, an OOD sample value at the first
-/// grind after it, the bus's bytecode share and the evaluation its sumcheck ends on at that sumcheck's terminal check,
+/// grind after it, a child of the bus GKR's last layer at that layer's product check, the bus's bytecode share and the
+/// evaluation its sumcheck ends on at that sumcheck's terminal check, a coefficient of the table sumcheck at its terminal
+/// check,
 /// each check of the Keccak reduction tripped by the scalar it reads last, and in the WHIR opening a fold-table scalar,
 /// a high-part scalar and a grinding nonce, each caught by the grind that follows it, and the last tail scalar by the
 /// terminal check.
@@ -97,11 +99,16 @@ fn tampers_fail_their_check() {
         .unwrap();
     let bytecode_value = stream.iter().position(|&s| s == bytecode_value).unwrap();
     let bytecode_share = bytecode_value - 4 * round - 1;
+    // Between the bus GKR and the share: the memory image's two limbs and the two final counts, all at zeta. The GKR's
+    // last layer, two levels, is layer 2 whatever the depth.
+    let last_gkr_child = bytecode_share - 4 - 1;
     let cases = [
         (0, VerifierError::AnnouncedHighLimb),
         (ood_value, VerifierError::GrindingNonce),
+        (last_gkr_child, VerifierError::GkrLayer(2)),
         (bytecode_share, VerifierError::BytecodeShare),
         (bytecode_value, VerifierError::BytecodeShare),
+        (bytecode_value + 1, VerifierError::TableSumcheckTerminal),
         (end - tail - final_coefficients - 3, VerifierError::GrindingNonce),
         (end - final_level - 4, VerifierError::GrindingNonce),
         (end - tail - 1, VerifierError::GrindingNonce),
@@ -123,5 +130,171 @@ fn tampers_fail_their_check() {
             verify_execution(fixture.program.bytecode(), &fixture.public_input_bytes, &proof) == Err(error)
         });
         assert!(found, "no tamper of scalar {position} fails with {error}");
+    }
+}
+
+/// A proof that cannot be walked fails the read that finds it, the same in a replay, and never panics: `aggregate`
+/// replays a child's proof, whose contract is an error. A path that is well formed but does not authenticate fails the
+/// Merkle root check, which only verification runs.
+#[test]
+fn malformed_proofs_fail_their_read() {
+    let fixture = fixture();
+    let walk = |proof: &Proof| {
+        let checked = verify_execution(fixture.program.bytecode(), &fixture.public_input_bytes, proof).map(|_| ());
+        let replayed = replay_unchecked(fixture.program.bytecode(), &fixture.public_input_bytes, proof).map(|_| ());
+        (checked, replayed)
+    };
+    let phases = fixture.proof.merkle_openings.len();
+    type Edit = Box<dyn Fn(&mut Proof)>;
+    let mut cases: Vec<(String, Edit, VerifierError)> = vec![
+        (
+            "one scalar short".into(),
+            Box::new(|p| {
+                p.stream.pop();
+            }),
+            VerifierError::StreamExhausted,
+        ),
+        (
+            "no scalar".into(),
+            Box::new(|p| p.stream.clear()),
+            VerifierError::StreamExhausted,
+        ),
+        (
+            "one scalar over".into(),
+            Box::new(|p| p.stream.push(E::new(0, 0))),
+            VerifierError::StreamNotConsumed,
+        ),
+        (
+            "one phase short".into(),
+            Box::new(|p| {
+                p.merkle_openings.pop();
+            }),
+            VerifierError::MerkleOpeningMissing,
+        ),
+        (
+            "one phase over".into(),
+            Box::new(|p| p.merkle_openings.push(p.merkle_openings[0].clone())),
+            VerifierError::MerkleNotConsumed,
+        ),
+        // The announced sizes: a high limb on a table's row count or on the rate; a rate outside the PCS's; a memory
+        // below the public input's two cells or above the cap, a table above it; a stack past the PCS window.
+        (
+            "a table's high limb".into(),
+            Box::new(|p| p.stream[3].c1 ^= 1),
+            VerifierError::AnnouncedHighLimb,
+        ),
+        (
+            "the rate's high limb".into(),
+            Box::new(|p| p.stream[7].c1 ^= 1),
+            VerifierError::AnnouncedHighLimb,
+        ),
+        (
+            "rate 0".into(),
+            Box::new(|p| p.stream[7] = E::new(0, 0)),
+            VerifierError::PcsInverseRate,
+        ),
+        (
+            "rate 5".into(),
+            Box::new(|p| p.stream[7] = E::new(5, 0)),
+            VerifierError::PcsInverseRate,
+        ),
+        (
+            "a stack of more than 2^30 words".into(),
+            Box::new(|p| {
+                p.stream[0] = E::new(30, 0);
+                p.stream[1..7].fill(E::new(1 << 30, 0));
+            }),
+            VerifierError::CommittedSize,
+        ),
+        // The announced sizes: a memory below the public input's two cells or above the cap, a table above it.
+        (
+            "a memory of one cell".into(),
+            Box::new(|p| p.stream[0] = E::new(0, 0)),
+            VerifierError::AnnouncedTableSizes,
+        ),
+        (
+            "a memory of 2^31 cells".into(),
+            Box::new(|p| p.stream[0] = E::new(31, 0)),
+            VerifierError::AnnouncedTableSizes,
+        ),
+        (
+            "a table of 2^30 + 1 rows".into(),
+            Box::new(|p| p.stream[1] = E::new((1 << 30) + 1, 0)),
+            VerifierError::AnnouncedTableSizes,
+        ),
+    ];
+    // Each phase: a path of the wrong shape, at the wrong position, and the phase's paths out of order or count.
+    for phase in 0..phases {
+        let last = fixture.proof.merkle_openings[phase].len() - 1;
+        let height = fixture.proof.merkle_openings[phase][0].siblings.len();
+        let at = |what: &str| format!("phase {phase}: {what}");
+        cases.extend([
+            (
+                at("a leaf one word short"),
+                Box::new(move |p: &mut Proof| {
+                    p.merkle_openings[phase][last].leaf.pop();
+                }) as Edit,
+                VerifierError::MerkleOpeningShape,
+            ),
+            (
+                at("a leaf one word over"),
+                Box::new(move |p: &mut Proof| p.merkle_openings[phase][0].leaf.push(K(0))),
+                VerifierError::MerkleOpeningShape,
+            ),
+            (
+                at("a path one sibling short"),
+                Box::new(move |p: &mut Proof| {
+                    p.merkle_openings[phase][last].siblings.pop();
+                }),
+                VerifierError::MerkleOpeningShape,
+            ),
+            (
+                at("a path one sibling over"),
+                Box::new(move |p: &mut Proof| p.merkle_openings[phase][0].siblings.push([0; 32])),
+                VerifierError::MerkleOpeningShape,
+            ),
+            (
+                at("a position past the tree"),
+                Box::new(move |p: &mut Proof| p.merkle_openings[phase][last].leaf_index ^= 1 << height),
+                VerifierError::MerkleOpeningPosition,
+            ),
+            (
+                at("one path over"),
+                Box::new(move |p: &mut Proof| {
+                    let path = p.merkle_openings[phase][last].clone();
+                    p.merkle_openings[phase].push(path)
+                }),
+                VerifierError::MerkleOpeningPosition,
+            ),
+            (
+                at("one path short"),
+                Box::new(move |p: &mut Proof| {
+                    p.merkle_openings[phase].pop();
+                }),
+                VerifierError::MerkleOpeningPosition,
+            ),
+            (
+                at("two paths swapped"),
+                Box::new(move |p: &mut Proof| p.merkle_openings[phase].swap(0, last)),
+                VerifierError::MerkleOpeningPosition,
+            ),
+        ]);
+    }
+    for (what, edit, error) in cases {
+        let mut proof = fixture.proof.clone();
+        edit(&mut proof);
+        assert_eq!(walk(&proof), (Err(error), Err(error)), "{what}");
+    }
+    // A sibling of the first and of the last path of each phase, which leaves every leaf as it was.
+    for phase in 0..phases {
+        for path in [0, fixture.proof.merkle_openings[phase].len() - 1] {
+            let mut proof = fixture.proof.clone();
+            proof.merkle_openings[phase][path].siblings[0][0] ^= 1;
+            assert_eq!(
+                walk(&proof),
+                (Err(VerifierError::MerkleRootMismatch), Ok(())),
+                "phase {phase}, path {path}: a sibling flipped"
+            );
+        }
     }
 }
