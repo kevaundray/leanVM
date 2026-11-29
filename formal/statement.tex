@@ -294,13 +294,14 @@ forges with probability at most
 generation, the signer's hashing, its grinding through up to $2^{32}$ randomizers per layer
 included, and the final verification are not charged to $q$. The constant is the random-oracle
 step's $530 = (2\cdot384 + 290 + 2)/2$ (the forgery's verification counted in each of the proof's two
-lanes, the first lane's forgery probes, two seed guesses) and the transfer's one unit, rounded up.
+lanes at its bound of $384$ calls, where an accepting verification makes $172$; the first lane's forgery
+probes; two seed guesses) and the transfer's one unit, rounded up.
 
 \paragraph{leanSPHINCS} has the same game and the bound $(q + 2^{19})\cdot 2^{-127}$ for every $q$
 (\lean{Sphincs.LeanSphincsStronglyUnforgeable}, \lean{Statement/LeanSphincs.lean}), for at most
 $N = 1\,182\,000\,000$ signing requests (\lean{Sphincs.leanSphincsStronglyUnforgeable}, from
 leanVM's own random-oracle theorem \lean{FORS.h26_layered}, $(q + 265072)/2^{127}$: key
-generation's $264193$ hash calls and the verification's $879$); staying within $N$ signatures is the key holder's duty (the signer does not
+generation's $264193$ hash calls and $879$, a bound on the verification's calls, which an accepting verification keeps to $491$); staying within $N$ signatures is the key holder's duty (the signer does not
 count them). The scheme is SLH-DSA (FIPS 205) on Keccak-256 with WOTS$^+$C: every tree, chain and
 secret hash is $\mathrm{Trunc}_{16}(H(\mathrm{PK.seed} \Vert \mathrm{ADRS} \Vert M))$ with FIPS 205's
 32-byte address, FORS trees are hashed to their roots, and the digest is two counter-mode calls on
