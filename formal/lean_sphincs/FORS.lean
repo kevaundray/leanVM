@@ -94,7 +94,7 @@ random oracle) and a signing oracle that it may ask for at most `N` signatures (
 oracle answered. If the adversary itself makes at most `q` hash queries on every path
 (`AdvCount.AdvHash`: key generation's, the signer's and the final verification's are not charged), it
 wins with probability at most `(q + slack) / 2^127`; for the deployed parameters `slack = 265072`, key
-generation's 264193 hash calls and verification's 879.
+generation's 264193 hash calls and 879, a bound on the verification's calls (an accepting one makes 491).
 
 **The parameters** (`Scheme.lean`): `.layered (h := 26) (d := 3) (ℓ := 8) (k := 24) (a := 10)
 (N := 1_182_000_000)`, an index of 26 bits, a hypertree of three layers, the two lower ones of height 8

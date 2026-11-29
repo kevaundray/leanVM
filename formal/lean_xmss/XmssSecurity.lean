@@ -20,8 +20,8 @@ namespace XmssSecurity
 `q` hash calls of its own on every path (the signing oracle's, key generation's and the final
 verification's not counted) and at most `lifetime` signing requests forges with probability at
 most `(q + (2^10 - 1)) / 2^127`. The proof gives `530` in place of `2^10 - 1`: half of
-`2 · 384 + 290 + 2`, the verification's calls in each lane, lane 1's forgery probes and the two seed
-guesses. -/
+`2 · 384 + 290 + 2`, the verification's calls in each lane at their bound of 384 (an accepting
+verification makes 172), lane 1's forgery probes and the two seed guesses. -/
 theorem leanXmss_rom_adversary_bound (q : Nat) (adversary : LeanXmss.Security.Adversary)
     (hadv : LeanXmss.Security.AdversaryHashQueryBound adversary q)
     (hsign : LeanXmss.Security.SigningRequestBound adversary LeanXmss.lifetime) :
