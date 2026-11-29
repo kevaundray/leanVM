@@ -5,6 +5,21 @@ use super::proof::AggregateProof;
 use super::{AggregateClaims, LeanSphincsClaim, LeanXmssClaim};
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+thread_local! {
+    /// The next node this thread aggregates publishes its `Only` request as given, its order and repeats kept: how
+    /// a test makes the guest prove a list the host would refuse.
+    pub(super) static AS_GIVEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this node publishes its request as given ([`AS_GIVEN`]), which a test alone sets.
+pub(super) fn as_given() -> bool {
+    #[cfg(test)]
+    return AS_GIVEN.get();
+    #[cfg(not(test))]
+    false
+}
+
 /// The coverage slot each write in the guest's coverage walk targets, in walk
 /// order: the raw signatures first, then each child's claim lists.
 ///
@@ -60,7 +75,14 @@ impl<K: Ord + Clone> Region<K> {
         }
         signers.sort();
         signers.dedup();
-        if let Some(declare) = declare {
+        if let Some(declare) = declare.filter(|_| as_given()) {
+            if declare.iter().any(|claim| signers.binary_search(claim).is_err()) {
+                return Err(AggregateError::InvalidInput(
+                    "a requested claim is not covered by the inputs",
+                ));
+            }
+            signers = declare.to_vec();
+        } else if let Some(declare) = declare {
             let mut wanted: BTreeSet<&K> = declare.iter().collect();
             signers.retain(|claim| wanted.remove(claim));
             if !wanted.is_empty() {
@@ -95,7 +117,16 @@ impl<K: Ord + Clone> Region<K> {
 /// A claim takes its declared slot once; subsequent or omitted occurrences take
 /// fresh slots outside the hashed prefix.
 fn take_slot<K: Ord + Clone>(claims: &[K], claimed: &mut [bool], duplicates: &mut Vec<K>, claim: &K) -> usize {
-    match claims.binary_search(claim) {
+    let slot = if as_given() {
+        claims
+            .iter()
+            .zip(&*claimed)
+            .position(|(c, &taken)| c == claim && !taken)
+            .ok_or(0)
+    } else {
+        claims.binary_search(claim)
+    };
+    match slot {
         Ok(pos) if !claimed[pos] => {
             claimed[pos] = true;
             pos
