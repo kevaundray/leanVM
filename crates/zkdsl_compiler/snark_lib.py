@@ -69,8 +69,9 @@ def hint_decompose_bits_exponent(bits, x, nbits: int) -> None:
 def hint_decompose_digits_exponent(dest, x, nbits: int, ndigits: int, digit_bits: int, start) -> None:
     """Computed advice: the prover writes g^d_j for the `ndigits` base-2^digit_bits
     digits d_j of n >> start, where x = g^n, n < 2^nbits; `start` is a compile-time
-    integer or a runtime g-power g^start. UNCONSTRAINED: the caller range-checks each
-    digit and pins their weighted product to x."""
+    integer or a runtime g-power g^start with start < 2^17 (a larger runtime start
+    faults). UNCONSTRAINED: the caller range-checks each digit and pins their
+    weighted product to x."""
     _ = dest, x, nbits, ndigits, digit_bits, start
 
 
