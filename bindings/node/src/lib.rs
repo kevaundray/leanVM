@@ -4,23 +4,30 @@
 static ALLOCATOR: allocator::Jemalloc = allocator::Jemalloc;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::thread;
 
 use lean_pq::{sphincs, vrf, xmss, Message};
 use napi::bindgen_prelude::{AsyncTask, Buffer, Error, Object, Result, Status, Task};
-use napi::Env;
+use napi::{Env, JsDeferred};
 use napi_derive::napi;
 
-/// Runs `task` on a thread of its own and returns its promise.
+/// Runs `task` on a thread of its own and returns its promise, rejected if the thread cannot start.
 ///
 /// Proving holds a thread for seconds, and building a VRF key over a range for up to minutes, while
 /// `AsyncTask`'s threads are libuv's pool, which Node's file, DNS and crypto work share.
-fn on_own_thread<T: Task + 'static>(env: &Env, mut task: T) -> Result<Object<'_>> {
-    let (deferred, promise) = env.create_deferred()?;
-    thread::spawn(
-        move || match catch_unwind(AssertUnwindSafe(|| task.compute())) {
-            Ok(Ok(output)) => deferred.resolve(move |env| task.resolve(env, output)),
+fn on_own_thread<T: Task + 'static>(env: &Env, task: T) -> Result<Object<'_>> {
+    type Resolve<T> = Box<dyn FnOnce(Env) -> Result<<T as Task>::JsValue>>;
+    let (deferred, promise) = env.create_deferred::<T::JsValue, Resolve<T>>()?;
+    // The thread receives the deferred and the task once it runs, so when the OS refuses a thread they are
+    // still here to reject the promise with: `thread::spawn` would panic, and abort, across N-API.
+    let (send, receive) = mpsc::channel::<(JsDeferred<T::JsValue, Resolve<T>>, T)>();
+    let started = thread::Builder::new().spawn(move || {
+        let Ok((deferred, mut task)) = receive.recv() else {
+            return;
+        };
+        match catch_unwind(AssertUnwindSafe(|| task.compute())) {
+            Ok(Ok(output)) => deferred.resolve(Box::new(move |env| task.resolve(env, output))),
             Ok(Err(error)) => deferred.reject(error),
             Err(panic) => {
                 let reason = panic
@@ -33,8 +40,23 @@ fn on_own_thread<T: Task + 'static>(env: &Env, mut task: T) -> Result<Object<'_>
                     format!("lean-pq panicked: {reason}"),
                 ))
             }
-        },
-    );
+        }
+    });
+    let refused = match started {
+        Ok(_) => send
+            .send((deferred, task))
+            .err()
+            .map(|mpsc::SendError((deferred, _))| {
+                (deferred, "its thread ended before the task".to_string())
+            }),
+        Err(error) => Some((deferred, format!("cannot start a thread: {error}"))),
+    };
+    if let Some((deferred, reason)) = refused {
+        deferred.reject(Error::new(
+            Status::GenericFailure,
+            format!("lean-pq {reason}"),
+        ));
+    }
     Ok(promise)
 }
 
