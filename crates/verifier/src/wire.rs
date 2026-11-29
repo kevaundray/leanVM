@@ -193,6 +193,26 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn identical_leaf_widths_can_have_different_stored_widths() {
+        for (row, stored) in [([0, 0, 7, 5], 2u32), ([0, 0, 0, 5], 1), ([0; 4], 0)] {
+            let proof = Proof {
+                stream: vec![],
+                merkle_openings: vec![vec![MerklePath {
+                    leaf_index: 0,
+                    leaf: row.map(K).to_vec(),
+                    siblings: vec![],
+                }]],
+            };
+            let bytes = proof.to_bytes();
+            let header = [0u32, 1, 1, 0, 0, 4, stored].map(u32::to_le_bytes);
+            let header = header.as_flattened();
+            assert_eq!(&bytes[..header.len()], header);
+            assert_eq!(bytes.len(), header.len() + stored as usize * size_of::<u64>());
+            assert_eq!(Proof::from_bytes(&bytes), Some(proof));
+        }
+    }
+
     /// A proof survives its encoding, which carries each leaf without the zero words every opened leaf starts with,
     /// and nothing else decodes to it.
     #[test]

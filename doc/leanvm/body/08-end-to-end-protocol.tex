@@ -81,7 +81,7 @@ The transcript is a duplex sponge~\cite{BDPV11} in overwrite mode, after Plonky3
 
 Multiple paths opened in the same Merkle tree share nodes, so we can reduce proof size by \emph{pruning} them, storing each shared node only once. For simplicity, we keep the verifier implementation handling normal Merkle paths, and we see pruning simply as a compression algorithm, to optimize bandwidth over the network. But unpruning requires knowing the Merkle leaf indexes, which are sampled by Fiat-Shamir. To avoid re-running the verifier, we store the indexes in clear in the proof, and the native verifier ensures they match the Fiat-Shamir output. This way, pruning / unpruning is a standalone, easy operation (at the cost of $\approx$ 1 KiB of additional proof data).
 
-\paragraph{Remark:} The same idea applies to Merkle leaves: their padding zeros (\S\ref{sec:pcs-opt}) are not stored in the proof, and unpruning restores them from the leaf size (stored in the proof).
+\paragraph{Remark:} For each phase the proof records two widths in $\K$-words: the full leaf width $w$ and the stored suffix width $r$. It drops the longest prefix of zero words common to all opened leaves, so $r$ can be zero. The decoder reads $r$ words per distinct opened position, in increasing position order, and prepends $w-r$ zero words to each leaf before hashing. This removes both the structural padding of \S\ref{sec:pcs-opt} and any additional common leading zeros in the data. Any other width is rejected: the decoder refuses an $r>0$ whose first stored word is zero in every opened leaf, and a smaller $r$ would drop a nonzero word.
 
 \subsection{The unrolled protocol}\label{sec:e2e-unrolled}
 
