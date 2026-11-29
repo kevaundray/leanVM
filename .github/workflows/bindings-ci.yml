@@ -54,6 +54,19 @@ jobs:
         with:
           workspaces: bindings
 
+      - name: Check the minimum Rust versions
+        working-directory: bindings
+        run: |
+          for package in lean-pq lean-pq-native; do
+            version=$(cargo metadata --format-version 1 --no-deps | jq -er --arg p "$package" '.packages[] | select(.name == $p) | .rust_version')
+            rustup toolchain install "$version" --profile minimal
+            if [ "$package" = lean-pq ]; then
+              cargo +"$version" check --locked --release -p lean-pq --no-default-features
+            else
+              cargo +"$version" check --locked --release --workspace
+            fi
+          done
+
       - name: Check formatting
         run: cargo fmt --all --check
         working-directory: bindings

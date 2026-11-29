@@ -2,6 +2,8 @@
 name = "lean-pq"
 version.workspace = true
 edition = "2021"
+# Without aggregation. The default features also use lean_vm's higher minimum.
+rust-version = "1.95.0"
 publish = false
 description = "Safe Rust API for leanXMSS and leanSPHINCS signatures, their aggregation, and the VRF tree"
 license = "MIT OR Apache-2.0"

@@ -52,7 +52,7 @@ lean_vm = { git = "https://github.com/leanEthereum/leanVM.git", features = ["exp
 
 ## Build and test
 
-Needs Rust.
+Building from source requires Rust 1.97.0 or later. The internal `lean-pq` facade without its default `aggregation` feature needs Rust 1.95.0. Installing a prebuilt language package does not require Rust.
 
 | Binding | Command, from the repository root |
 | --- | --- |
