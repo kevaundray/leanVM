@@ -12,16 +12,40 @@ use std::sync::{Condvar, Mutex, Once, OnceLock};
 
 static NUM_THREADS: OnceLock<usize> = OnceLock::new();
 
-/// Worker count including the dispatcher: [`set_num_threads`]'s, else one per physical core (the logical CPUs, halved
-/// where Linux says SMT is active: a second hardware thread per core slows a proof).
+/// Worker count including the dispatcher: [`set_num_threads`]'s, else the available parallelism,
+/// capped on Linux at the physical cores in the calling thread's affinity mask.
 #[must_use]
 #[inline]
 pub fn num_threads() -> usize {
     *NUM_THREADS.get_or_init(|| {
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let smt = std::fs::read_to_string("/sys/devices/system/cpu/smt/active").is_ok_and(|s| s.trim() == "1");
-        if smt { (logical / 2).max(1) } else { logical }
+        #[cfg(target_os = "linux")]
+        let logical = linux_thread_count(logical, |path| std::fs::read_to_string(path).ok());
+        logical
     })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_thread_count(logical: usize, read: impl Fn(&str) -> Option<String>) -> usize {
+    if logical == 1 {
+        return 1;
+    }
+    let allowed_cores = || {
+        let status = read("/proc/thread-self/status")?;
+        let allowed = status.lines().find_map(|line| line.strip_prefix("Cpus_allowed_list:"))?;
+        let mut cores = std::collections::HashSet::new();
+        for part in allowed.trim().split(',') {
+            let (lo, hi) = part.split_once('-').unwrap_or((part, part));
+            for cpu in lo.parse::<usize>().ok()?..=hi.parse::<usize>().ok()? {
+                cores.insert(read(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))?);
+                if cores.len() == logical {
+                    return Some(logical);
+                }
+            }
+        }
+        (!cores.is_empty()).then_some(cores.len())
+    };
+    allowed_cores().unwrap_or(logical)
 }
 
 /// Fixes [`num_threads`] before the pool starts; `0` keeps the default. Panics if it is already another.
@@ -510,6 +534,26 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_default_counts_distinct_allowed_cores() {
+        let workers = |allowed: &str, logical| {
+            linux_thread_count(logical, |path| {
+                Some(match path {
+                    "/proc/thread-self/status" => format!("Cpus_allowed_list:\t{allowed}\n"),
+                    "/sys/devices/system/cpu/smt/active" => "1\n".into(),
+                    "/sys/devices/system/cpu/cpu0/topology/thread_siblings_list"
+                    | "/sys/devices/system/cpu/cpu16/topology/thread_siblings_list" => "0,16\n".into(),
+                    "/sys/devices/system/cpu/cpu1/topology/thread_siblings_list" => "1,17\n".into(),
+                    _ => return None,
+                })
+            })
+        };
+        assert_eq!(workers("0,16", 2), 1);
+        assert_eq!(workers("0-1", 2), 2);
+        assert_eq!(workers("0-1", 1), 1);
+    }
 
     #[test]
     #[should_panic(expected = "already runs")]
