@@ -8,6 +8,11 @@ impl CompiledProgram {
     /// What an execution needs besides the bytecode, as text for the Lean executor
     /// (`formal/lean_vm/cli/LeanvmExecute.lean` reads it): `main`'s frame size, the hints by pc
     /// (`Print` left out), and the witness streams by name, each entry's words as hex limbs.
+    ///
+    /// # Panics
+    ///
+    /// On a stream name that is empty or holds whitespace, which the text, whitespace-separated, could not read
+    /// back (a `hint_witness` stream name is neither).
     pub fn export_hints(&self, witness: &[(String, Vec<Vec<E>>)]) -> String {
         let dest = |d: &BitsDest| match d {
             BitsDest::Stack(o) => format!("s {o}"),
@@ -91,6 +96,10 @@ impl CompiledProgram {
         streams.sort_by_key(|(name, _)| name.as_str());
         writeln!(out, "streams {}", streams.len()).unwrap();
         for (name, entries) in streams {
+            assert!(
+                !name.is_empty() && !name.contains(char::is_whitespace),
+                "witness stream {name:?}: the advice text needs a non-empty name with no whitespace"
+            );
             write!(out, "{name} {}", entries.len()).unwrap();
             for e in entries {
                 write!(out, " {}", e.len()).unwrap();
@@ -101,5 +110,36 @@ impl CompiledProgram {
             out.push('\n');
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn program() -> CompiledProgram {
+        CompiledProgram {
+            prog: vec![],
+            hints: HashMap::new(),
+            main_frame: 0,
+            fn_ranges: vec![],
+            src_lines: vec![],
+        }
+    }
+
+    fn advice(name: &str) -> String {
+        program().export_hints(&[(name.to_string(), vec![vec![E::new(1, 0)]])])
+    }
+
+    /// The text separates its fields with whitespace, so a stream name with whitespace, or an empty one, would read
+    /// back as other fields: it is refused rather than written.
+    #[test]
+    fn stream_names_that_would_not_read_back_are_refused() {
+        assert!(advice("a").ends_with("streams 1\na 1 1 1 0\n"));
+        for name in ["a b", "a\tb", "a\nb", ""] {
+            let written = std::panic::catch_unwind(|| advice(name));
+            assert!(written.is_err(), "{name:?} written as {:?}", written.unwrap());
+        }
     }
 }
