@@ -4,6 +4,9 @@
 //!
 //! `LEANVM_GUEST_DIFF=<dir> [LEANVM_GUEST_EXEC=<dir>] guest-export --guest-diff`: the guest-diff cases instead
 //! (`lean_export::guest_diff`).
+//!
+//! `guest-export --front-end-diff <out.lean> <out.tsv> <program.py>...`: the front-end differential's cases
+//! (`lean_export::source::front_end_diff`, run by `scripts/front-end-diff.py`).
 
 use leanvm_guest_export::lean_export;
 use std::collections::BTreeSet;
@@ -11,6 +14,16 @@ use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--front-end-diff") {
+        let [_, lean, tsv, programs @ ..] = args.as_slice() else {
+            panic!("usage: guest-export --front-end-diff <out.lean> <out.tsv> <program.py>...");
+        };
+        std::panic::set_hook(Box::new(|_| {}));
+        let (lean_text, tsv_text) = lean_export::source::front_end_diff(programs);
+        std::fs::write(lean, lean_text).unwrap();
+        std::fs::write(tsv, tsv_text).unwrap();
+        return;
+    }
     if args.iter().any(|a| a == "--guest-diff") {
         lean_export::guest_diff::run();
         return;

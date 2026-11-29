@@ -97,6 +97,7 @@ python3 -I ../lake-build.py . LeanVM --dev        # lean_vm, kernel skipped, nev
 lake test && lake exe node-vectors
 python3 -I scripts/fuzz-verifier.py tests/fixtures/verifier --jobs 4     # after lake build leanvm-verify and cargo build of scripts/rust-verifier-cli
 python3 -I scripts/wire-diff.py tests/fixtures/verifier --jobs 8         # after lake build wire-diff and cargo build of scripts/wire-diff
+python3 -I scripts/front-end-diff.py                                     # the front end against the compiler on its test programs; after lake build LeanVM.Cli.FrontEndDiff and cargo build of scripts/guest-export
 scripts/export-prover-traces-rust.sh /tmp/p && lake exe leanvm-execute /tmp/p/*/                 # the executor against the Rust interpreter
 LEANVM_GUEST_DIFF=/tmp/g LEANVM_GUEST_EXEC=/tmp/e cargo run --release --manifest-path scripts/guest-export/Cargo.toml -- --guest-diff && lake exe guest-run --rust /tmp/e [--prove | --prove-case leaf] /tmp/g/*.txt   # the guest from statement and witness, in Lean
 scripts/export-prover-traces-rust.sh /tmp/p && python3 -I scripts/prover-diff.py /tmp/p --mutations 40 --jobs 4 --identical --expected tests/fixtures/verifier

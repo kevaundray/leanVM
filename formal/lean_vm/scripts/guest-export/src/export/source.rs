@@ -12,6 +12,8 @@ use crate::compiler_overlay::{
     Ast, Expr, ForBound, Func, LtBound, ParamKind, Shape, Stmt, StmtKind, compile, parse, parse_const,
     parse_with_constants,
 };
+use lean_vm_core::cpu::from_scalar;
+use primitives::field::F128;
 use std::fmt::Write as _;
 
 fn string(s: &str) -> String {
@@ -333,4 +335,123 @@ pub fn files() -> Vec<File> {
             text: render_programs(),
         },
     ]
+}
+
+/// One test program's verdicts in the compiler and the stable executor, for `scripts/front-end-diff.py`:
+/// whether it compiles (or the compiler's message), and for a compiled one whether it runs on its public input and
+/// witness streams, and on the public input with its first word plus one. A run that reads a cell nothing wrote
+/// fails, as the prover refuses it.
+fn rust_verdicts(ast: &Ast, public: &[E], streams: &BTreeMap<String, Vec<Vec<E>>>) -> [String; 3] {
+    let message = |e: Box<dyn std::any::Any + Send>| {
+        let text = e
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default();
+        text.replace(['\t', '\n'], " ")
+    };
+    let program = match std::panic::catch_unwind(|| compile(ast)) {
+        Ok(compiled) => isa::Program::from(compiled),
+        Err(e) => return [format!("reject {}", message(e)), String::new(), String::new()],
+    };
+    let witness: Vec<(String, Vec<Vec<F128>>)> = (streams.iter())
+        .map(|(name, entries)| {
+            (
+                name.clone(),
+                entries
+                    .iter()
+                    .map(|e| e.iter().map(|&x| from_scalar(x)).collect())
+                    .collect(),
+            )
+        })
+        .collect();
+    let runs = |first: E| {
+        let public_input = [from_scalar(first), from_scalar(public[1])];
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            lean_vm_core::cpu::execute(&program, &witness, public_input)
+        }));
+        match run {
+            Ok(Ok(e)) if e.unconstrained_reads.is_empty() => "ok".to_string(),
+            Ok(Ok(e)) => format!("fail unconstrained reads {:?}", e.unconstrained_reads),
+            Ok(Err(e)) => format!("fail {}", e.to_string().replace(['\t', '\n'], " ")),
+            Err(e) => format!("fail panic {}", message(e)),
+        }
+    };
+    [
+        "accept".into(),
+        runs(public[0]),
+        runs(E::new(public[0].c0 ^ 1, public[0].c1)),
+    ]
+}
+
+/// `guest-export --front-end-diff <out.lean> <out.tsv> <program.py>...`: each program that parses, with the
+/// public input and the witness streams its `# public_input:` and `# witness` lines declare, as a
+/// `LeanVM.Cli.FrontEndDiff.Case` in the Lean file, whose `main` prints the front end's verdicts, and the
+/// compiler's and the stable executor's in the TSV, one line per case (`rust_verdicts`). A program that does not
+/// parse is no case: the front end starts from `parse`'s AST.
+pub fn front_end_diff(paths: &[String]) -> (String, String) {
+    let mut lean =
+        String::from("import LeanVM.Cli.FrontEndDiff\n\nopen LeanVM.Guest.Source LeanVM.Cli.FrontEndDiff\n\n");
+    let mut tsv = String::new();
+    let mut names = Vec::new();
+    for path in paths {
+        let name = std::path::Path::new(path)
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let src = std::fs::read_to_string(path).unwrap();
+        let Ok(ast) = parse(&src) else {
+            continue;
+        };
+        let mut public = vec![E::new(0, 0); 2];
+        let mut streams: BTreeMap<String, Vec<Vec<E>>> = BTreeMap::new();
+        let mut annotated = true;
+        for line in src.lines().map(str::trim) {
+            if let Some(rest) = line.strip_prefix("# public_input:") {
+                match rest.split(',').map(parse_const).collect::<Result<Vec<_>, _>>() {
+                    Ok(words) if words.len() == 2 => public = words,
+                    _ => annotated = false,
+                }
+            }
+            if let Some((name, vals)) = line.strip_prefix("# witness ").and_then(|rest| rest.split_once(':')) {
+                match vals.split(',').map(parse_const).collect::<Result<Vec<_>, _>>() {
+                    Ok(entry) => streams.entry(name.trim().to_string()).or_default().push(entry),
+                    Err(_) => annotated = false,
+                }
+            }
+        }
+        if !annotated {
+            continue;
+        }
+        let [compiled, run, perturbed] = rust_verdicts(&ast, &public, &streams);
+        writeln!(tsv, "{name}\t{compiled}\t{run}\t{perturbed}").unwrap();
+        let funcs = list(ast.funcs.iter().map(|f| format!("\n    {}", func_at(f, 4))));
+        let arrays = list(ast.const_arrays.iter().map(|(array, values)| {
+            format!(
+                "({}, {})",
+                string(array),
+                list(values.iter().map(|v| format!("({}, {})", v.c0, v.c1)))
+            )
+        }));
+        let streams = list(streams.iter().map(|(k, es)| {
+            format!(
+                "({}, {})",
+                string(k),
+                list(es.iter().map(|e| list(e.iter().map(|&x| word(x)))))
+            )
+        }));
+        writeln!(
+            lean,
+            "def case{} : Case where\n  name := {}\n  program := ⟨{funcs},\n    {arrays}⟩\n  \
+             publicInput := {}\n  streams := {streams}\n",
+            names.len(),
+            string(&name),
+            list(public.iter().map(|&x| word(x)))
+        )
+        .unwrap();
+        names.push(format!("case{}", names.len()));
+    }
+    writeln!(lean, "def main : IO Unit := run {}", list(names)).unwrap();
+    (lean, tsv)
 }

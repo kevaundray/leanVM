@@ -311,6 +311,10 @@ lean_vm() {
   # The tests' runs too slow for the interpreter (`tests/LeanVMTests/Runs.lean`), compiled; `lake env`
   # for the `.olean` it reads.
   bg "lean_vm: the tests' runs (test-runs)" in_lean_vm lake env .lake/build/bin/test-runs
+  # The front end against the compiler on the compiler's test programs: the same decisions, and the same runs
+  # (`scripts/front-end-diff.py`; its `guest-export` is the regeneration's).
+  bg "lean_vm: the front end decides as the compiler on its test programs (front-end-diff)" \
+    in_lean_vm python3 -I scripts/front-end-diff.py
 }
 in_lean_vm() { (cd lean_vm && capped "$@"); }
 # lean_vm's checks that read no build but their executable, once it is built (`exes`)
