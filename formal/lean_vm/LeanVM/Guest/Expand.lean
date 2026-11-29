@@ -1462,6 +1462,9 @@ def lowerAssertLt : Nat → Expr → LtBound → M Unit
 def lowerMatch : Nat → List Expr → Expr → List Expr → M Unit
   | 0, _, _, _ => fail "expansion fuel exhausted"
   | n + 1, targets, x, arms => do
+    if let some c ← tryFieldConst x then
+      unless (List.range arms.length).any (fun j => c == gpowE j) do
+        fail s!"match scrutinee is a compile-time value that is not `GEN ** j` for an arm j < {arms.length}"
     for arm in arms do
       if let .call f _ := arm then
         if let some d ← origDef f then

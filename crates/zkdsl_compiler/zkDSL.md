@@ -338,7 +338,7 @@ A branch body with statements in it goes in a function, and the arm calls it. A 
 
 **Chaining.** Back-to-back `match` statements an `unroll` expands chain when every arm of both is an `@inline` call and the second's scrutinee is a variable or a compile-time `StackBuf` cell the first does not rebind: each arm of the first ends in the second's dispatch, and only the chain's last `match` has a join. Anything else lowers unchained.
 
-**Soundness**: nothing in the dispatch bounds `x`, so a scrutinee outside `[0, n)` jumps to an arbitrary pc. A hinted value must be range-checked first (`assert log(x) < n`, 3 cycles), as in leanVM.
+**Soundness**: nothing in the dispatch bounds `x`, so a scrutinee outside `[0, n)` jumps to an arbitrary pc. A hinted value must be range-checked first (`assert log(x) < n`, 3 cycles), as in leanVM. A scrutinee known at compile time must be `GEN ** j` for an arm `j`; any other is a compile error.
 
 **Dispatched-call fusion.** When *every* arm is a call to the same function with identical runtime arguments (the common `lambda k: f(a, b, k)`, where only a `Const` argument varies), the compiler builds the callee frame **once** and the dispatch jumps straight into the selected specialization's entry, which returns past the join. Its table holds the callees' entries, shared by every fused call to the same callees, and the jump enters the callee's frame: the same 3 cycles instead of a full call, with no per-arm frame setup, call jump, or return jump. An `@inline` callee does not fuse: it expands, as above.
 

@@ -591,6 +591,16 @@ impl FnLower<'_> {
     /// Write-once makes that sound, exactly one arm running, and
     /// [`Self::ret_targets`] says which cells those are.
     fn lower_match(&mut self, targets: &[Expr], x: &Expr, arms: &[Expr]) {
+        // Nothing at run time bounds the scrutinee, so one known here outside the arms would read a slot past the
+        // table and jump wherever it points.
+        if let Some(c) = self.try_field_const(x)
+            && !(0..arms.len()).any(|j| c == F64::G.pow(j as u128).into())
+        {
+            self.fail(format!(
+                "match scrutinee is a compile-time value that is not `GEN ** j` for an arm j < {}",
+                arms.len()
+            ));
+        }
         for arm in arms {
             if let Expr::Call(f, _) = arm
                 && self
