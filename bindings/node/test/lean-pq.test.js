@@ -172,3 +172,32 @@ test('rejects VRF slots outside the range and bad encodings', async () => {
   assert.throws(() => key.proof(200), /VRF slot 200/)
   assert.throws(() => lpq.vrfVerify(key.root(), 150, key.proof(150).subarray(1)), /proof must be 1024 bytes/)
 })
+
+// Lowers a child's RLIMIT_NPROC once it runs, so the OS refuses the thread `setup` starts. Root is exempt from the
+// limit, and `prlimit` is util-linux's.
+const { spawn, spawnSync } = require('node:child_process')
+const refusable = process.platform === 'linux' && process.getuid() !== 0 && !spawnSync('prlimit', ['--version']).error
+test('rejects the promise when the OS refuses a thread', { skip: !refusable }, async () => {
+  const child = spawn(process.execPath, ['-e', `
+    const lpq = require(${JSON.stringify(require.resolve('..'))})
+    process.stdout.write(process.pid + '\\n')
+    process.stdin.once('data', () => lpq.setup(1).then(
+      () => { console.log('resolved'); process.exit(0) },
+      (e) => { console.log('rejected: ' + e.message); process.exit(0) }))
+  `], { stdio: ['pipe', 'pipe', 'inherit'] })
+  let out = ''
+  let limited = false
+  child.stdout.on('data', (chunk) => {
+    out += chunk
+    // The first line is the child's pid: limit it, then let it call `setup`.
+    if (!limited && out.endsWith('\n')) {
+      limited = true
+      const prlimit = spawnSync('prlimit', ['--pid', out.trim(), '--nproc=1:'])
+      assert.equal(prlimit.status, 0, String(prlimit.stderr))
+      child.stdin.write('go\n')
+    }
+  })
+  const code = await new Promise((resolve) => child.on('exit', (c, signal) => resolve(c ?? signal)))
+  assert.equal(code, 0, out)
+  assert.match(out, /rejected: lean-pq cannot start a thread/)
+})
