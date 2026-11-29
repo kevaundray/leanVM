@@ -33,7 +33,7 @@ bool sphincsValid = LeanPq.SphincsVerify(sphincs.GetPublicKey(), message32, sphi
 - Public keys and messages are 32 bytes; signatures are 2404 (leanXMSS) or 7740 (leanSPHINCS) bytes. Byte inputs are `ReadOnlySpan<byte>`, so arrays, slices and stack buffers all work.
 - `XmssSecretKey`, `SphincsSecretKey`, `VrfKey` and `Aggregate` are `IDisposable`: use `using`. A call on a disposed one throws `ObjectDisposedException`.
 - leanXMSS is stateful: a key has `2^32` leaf indices, and must never sign two messages at the same one. Persist a high-water leaf index next to the key and advance it before publishing a signature. `Prepare(leafIndex)` builds a leaf's signing state ahead of time, and `SetBottomTreeCacheSize(size)` sets how many recently used bottom trees the key keeps, 8 by default.
-- leanSPHINCS is stateless and deterministic; a key signs at most `2^30` messages.
+- leanSPHINCS is stateless and deterministic; a key should sign at most `2^30` messages, its security bound. Nothing counts signatures (the key is only its seed), so keeping to the bound is up to you.
 - `ToBytes()` is the key's 32-byte seed, which is secret; `FromBytes` restores the key.
 - `CacheToBytes()` returns the key's trees, which are not secret; `XmssSecretKey.FromCacheBytes(seed, publicKey, cache)` loads the key from them instead of rebuilding them, checking them against the public key.
 - A public key, message, seed or root that is not 32 bytes throws `ArgumentException`; other invalid input, including malformed keys, caches and signatures, throws `LeanPqException` or fails verification.

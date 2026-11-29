@@ -4,8 +4,8 @@ import java.lang.foreign.MemorySegment;
 import java.util.Objects;
 
 /**
- * A stateless leanSPHINCS secret key: its 32-byte seed. It signs at most 2^30 messages, and signing
- * is deterministic. Close it promptly to release its native allocation.
+ * A stateless leanSPHINCS secret key: its 32-byte seed. It should sign at most 2^30 messages (nothing
+ * counts them), and signing is deterministic. Close it promptly to release its native allocation.
  */
 public final class SphincsSecretKey implements AutoCloseable {
     private final NativeHandle handle;
