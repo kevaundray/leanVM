@@ -50,7 +50,7 @@ export declare class XmssSecretKey {
 /** Throws if `signature` is not a valid leanXMSS signature of `message` under `publicKey`. */
 export declare function xmssVerify(publicKey: Buffer, message: Buffer, signature: Buffer): void
 
-/** A stateless leanSPHINCS secret key. It signs at most `2^30` messages, deterministically. */
+/** A stateless leanSPHINCS secret key. It should sign at most `2^30` messages (nothing counts them), deterministically. */
 export declare class SphincsSecretKey {
   private constructor()
   static generate(): Promise<SphincsSecretKey>

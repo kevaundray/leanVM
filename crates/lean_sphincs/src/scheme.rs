@@ -229,7 +229,8 @@ fn keygen(sk: &ExpandedKey) -> (LeanSphincsPublicKey, Vec<Vec<Digest>>) {
     (pk, top)
 }
 
-/// `Sign`. Deterministic and stateless. A key signs at most `2^LOG_LIFETIME` messages.
+/// `Sign`. Deterministic and stateless. A key should sign at most `2^LOG_LIFETIME` messages; nothing
+/// here counts them, so the caller keeps to that bound.
 ///
 /// # Panics
 ///

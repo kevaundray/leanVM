@@ -2,7 +2,8 @@
 ##
 ## - **leanXMSS** is stateful: a key signs at `2^32` leaf indices, and must never sign two
 ##   different messages at the same leaf index.
-## - **leanSPHINCS** is stateless: a key signs at most `2^30` messages; signing is deterministic.
+## - **leanSPHINCS** is stateless: a key should sign at most `2^30` messages (nothing counts them);
+##   signing is deterministic.
 ## - **VRF** is the consensus `pq` feature's VRF tree, pruned to the slots a validator proposes in.
 ##
 ## Public keys and messages are 32 bytes; signatures are fixed-size byte arrays. Fallible calls

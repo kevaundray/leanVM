@@ -49,7 +49,7 @@ pub fn main() !void {
 ```
 
 - leanXMSS keys are stateful: store your own leaf index next to `XmssSecretKey.toBytes()` and never sign two different messages at the same index.
-- leanSPHINCS keys are stateless and deterministic, and sign at most `2^30` messages.
+- leanSPHINCS keys are stateless and deterministic, and should sign at most `2^30` messages, their security bound. Nothing counts signatures (the key is only its seed), so keeping to the bound is up to you.
 - `XmssSecretKey.cacheToBytes(allocator)` returns the key's trees, which are not secret; `XmssSecretKey.fromCacheBytes(seed, public_key, cache)` loads the key from them instead of rebuilding them, checking them against the public key.
 - Each `XmssSecretKey`, `SphincsSecretKey`, `VrfKey` and `Aggregate` owns a native handle its copies share: call `deinit` on one copy, exactly once, then use none. Returned slices belong to the allocator you pass.
 - A bad signature or VRF proof returns `error.InvalidSignature`; for other errors, `lastError` returns the message.

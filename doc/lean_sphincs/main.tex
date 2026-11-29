@@ -269,7 +269,7 @@ $\Sig(\SK,M)$, on a 32-byte message $M$, is deterministic:
 \item For $l=0,1,2$: compute $(c_l,\sigma_l)=\WotsSign(K_l(\idx),M_l)$, returning $\bot$ on failure, and the path $P_l$ of $K_l(\idx)$ in its tree, and let $M_{l+1}$ be that tree's root.
 \item Return $R$, the opening, and $(c_l,\sigma_l,P_l)$ for each layer.
 \end{enumerate}
-Signing is stateless and deterministic. A key signs at most $2^{30}$ messages.
+Signing is stateless and deterministic. A key should sign at most $2^{30}$ messages, the bound of Section~\ref{sec:security}; signing keeps no count, so the key holder keeps to it.
 
 \subsection{Verification}
 
