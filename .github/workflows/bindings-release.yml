@@ -91,6 +91,11 @@ jobs:
           args: --release --out ../../dist --find-interpreter
           working-directory: bindings/python
           manylinux: musllinux_1_2
+          # Maturin copies libgcc_s from the target sysroot into each wheel after linking.
+          before-script-linux: |
+            "${TARGET_CC%-gcc}-strip" --strip-debug "$(realpath "$("$TARGET_CC" -print-file-name=libgcc_s.so.1)")"
+      - name: Check wheel libraries have no debug information
+        run: sh bindings/python/scripts/check-wheel-debuginfo.sh dist/*.whl
       - name: Check the CPU tiers are built in
         if: matrix.platform.target == 'x86_64'
         run: sh scripts/check-tiers dist/*.whl
