@@ -12,6 +12,6 @@ What the end statements (`Statement/Theorems.lean`) do not prove.
 - Classical adversaries only, no quantum security.
 - No Keccak-256 collision is found in the guest's execution.
 - The Rust verifier and prover are tested against the Lean, not proved equal to it.
-- Guest completeness is proved only within the deployed capacities (16 children, `2^17` claims, 2048 leanXMSS and 512 leanSPHINCS signatures).
+- Guest completeness is proved only within `DeployedLimits` (`Statement/LeanVmGuestCompleteness.lean`): at most 16 children, `2^17` claims in the children's lists, 2048 raw leanXMSS and 512 raw leanSPHINCS signatures. Only the 16 children are enforced (`MAX_RECURSIONS`); the other three are bounds of the proof, within which a run fits `2^30` committed words, which `aggregate` does not check, and past them completeness is not proved.
 - Completeness assumes the node's witness: not proved that an honest prover can always build the batching hints, nor that `AggregateProof::verify` accepts an honest root.
 - Knowledge soundness extracts some valid execution, not necessarily the committed one.
