@@ -43,9 +43,9 @@
 
 leanVM is designed for security:
 
- * 125-bit ROM (62-bit QROM) soundness
+ * 125-bit soundness against classical adversaries, proved with Keccak-f[1600] as a random permutation (62-bit QROM soundness is not proved)
  * no proximity gap conjecture
- * end-to-end formal verification
+ * formal verification in Lean 4 of one proof and one aggregation step, not across recursion levels nor of the Rust implementation ([what is not proved](formal/LIMITATIONS.md))
  * a traditional hash function (Keccak-256)
 
 ## work in progress
