@@ -99,7 +99,7 @@ def main():
     ...                  # V is the constant 128 throughout
 ```
 
-so one source template compiles at many sizes. An unfilled placeholder (no replacement, no matching constant) is a compile error, not a silent variable.
+so one source template compiles at many sizes. An unfilled placeholder (no replacement, no matching constant) read as a value is a compile error, not a silent variable. Its name is still an ordinary identifier, though: as an assignment target (`N_PLACEHOLDER = GEN ** 5`) it binds a local like any other, and in code that never compiles (an uncalled `@inline` function, a branch a compile-time `if` folds away) it is never checked.
 
 ### Constant arrays
 
