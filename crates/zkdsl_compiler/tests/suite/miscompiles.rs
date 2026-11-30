@@ -91,6 +91,22 @@ fn ill_formed_calls_are_rejected_when_lowered() {
             "def main():\n    s = StackBuf(13)\n    keccak([0, 0], [0, 0], s)\n    t = StackBuf(4)\n    o = StackBuf(13)\n    keccak([0, 0], [0, 0], o, tail=t, cap=s, pad_tail=1)\n    return\n",
             "takes no len= or pad_tail=",
         ),
+        // A scrutinee known at compile time outside the arms read a slot past the table and jumped wherever
+        // it pointed: `4` is `g^2`, against one arm.
+        (
+            "def main():\n    v = 4\n    r = match(log(v), range(0, 1), lambda i: GEN ** (i + 5))\n    p = GEN ** 0\n    p[1] = r\n    return\n",
+            "match scrutinee",
+        ),
+        // The same through a fused dispatch, every arm calling one function.
+        (
+            "def f(k: Const):\n    return k\n\ndef main():\n    r = match(log(GEN ** 2), range(0, 2), lambda i: f(i))\n    return\n",
+            "match scrutinee",
+        ),
+        // `3` is no g-power at all.
+        (
+            "def main():\n    r = match(log(3), range(0, 2), lambda i: GEN ** i)\n    return\n",
+            "match scrutinee",
+        ),
     ] {
         let ast = parse(src).unwrap();
         let Err(err) = std::panic::catch_unwind(|| compile(&ast)) else {

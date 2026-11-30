@@ -442,6 +442,21 @@ def scrutineeFirst (arg1 : Expr) : Source.Program :=
 #guard ([.call "arg" [], .mul (.call "arg" []) (.lit 1)] : List Expr).all fun arg1 =>
   isOk (runMain (scrutineeFirst arg1) [0, 0])
 
+/-! ## A compile-time scrutinee names an arm
+
+Nothing at run time bounds a `match` scrutinee, so one known at compile time outside the arms is
+refused, as the compiler refuses it (`miscompiles::ill_formed_calls_are_rejected_when_lowered`):
+`3` is no g-power, and `g^2` is past two arms. -/
+
+/-- `r = match(log(x), range(0, 2), lambda i: GEN ** i)`, then `r` published. -/
+def constMatch (x : Expr) : Source.Program :=
+  ⟨[{ name := "main", params := [], returnShapes := [], inline := false,
+      body := [st (.match_ [.var "r"] x [.gpow 0, .gpow 1])] ++ publish (.var "r") (.lit 0) }], []⟩
+
+#guard isOk (Expand.expandProgram (constMatch .gen))
+#guard !isOk (Expand.expandProgram (constMatch (.lit 3)))
+#guard !isOk (Expand.expandProgram (constMatch (.gpow 2)))
+
 end LeanVMTests.Guest.Expand
 
 end
