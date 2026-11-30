@@ -115,8 +115,12 @@ enum Command {
     },
     /// Aggregate n child proofs into one proof.
     Recursion {
-        /// Number of child aggregates.
-        #[arg(long, default_value = "2")]
+        /// Number of child aggregates (1 through 16).
+        #[arg(
+            long,
+            default_value_t = 2,
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=aggregation::MAX_RECURSIONS as u64)
+        )]
         n: usize,
         /// leanXMSS signatures in each child. Sets the child proof's committed size,
         /// which is what the recursion cost should be quoted against.
@@ -141,8 +145,8 @@ enum Command {
     },
     /// Prove and verify Fibonacci in the exponent (demo).
     Fibonacci {
-        /// Number of recurrence steps.
-        #[arg(long, default_value = "2000000")]
+        /// Number of recurrence steps, a positive multiple of 1000.
+        #[arg(long, default_value_t = 2_000_000, value_parser = fibonacci::parse_steps)]
         n: usize,
     },
 }
@@ -155,5 +159,24 @@ fn main() {
             eprintln!("experimental prover tier: {:?}", experimental_dispatch::tier());
             run::<ExperimentalProver>(cli)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cli;
+    use clap::Parser;
+
+    fn parses(args: &[&str]) -> bool {
+        Cli::try_parse_from([&["leanvm-bench", "--prover", "stable"], args].concat()).is_ok()
+    }
+
+    /// A count the run would refuse is a usage error the help names, not a panic.
+    #[test]
+    fn counts_outside_their_ranges_are_usage_errors() {
+        assert!(parses(&["recursion", "--n", "1"]) && parses(&["recursion", "--n", "16"]));
+        assert!(!parses(&["recursion", "--n", "0"]) && !parses(&["recursion", "--n", "17"]));
+        assert!(parses(&["fibonacci", "--n", "1000"]) && parses(&["fibonacci"]));
+        assert!(!parses(&["fibonacci", "--n", "0"]) && !parses(&["fibonacci", "--n", "1500"]));
     }
 }

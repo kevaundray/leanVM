@@ -53,12 +53,24 @@ pub fn run_fibonacci<P: Prover>(n: usize, log_inv_rate: usize, plan: Plan) {
     );
 }
 
+/// The program runs its steps this many at a time, so it takes a positive multiple of it.
+pub const UNROLL: usize = 1000;
+
+/// The `--n` value parser: a positive multiple of [`UNROLL`].
+pub fn parse_steps(arg: &str) -> Result<usize, String> {
+    let n: usize = arg.parse().map_err(|e| format!("{e}"))?;
+    if n >= UNROLL && n.is_multiple_of(UNROLL) {
+        Ok(n)
+    } else {
+        Err(format!("{n} is not a positive multiple of {UNROLL}"))
+    }
+}
+
 /// Build the demo program: Fibonacci in the exponent over `fib_n` steps (an
 /// unrolled `mul_range` loop over a `HeapBuf`), with the result `g^{F(N)}`
 /// published into cell `m[0]`. Returns the zkDSL source and the public input
 /// `[g^{F(N)}, 0]`.
 fn fibonacci_program(fib_n: usize) -> (String, [E; 2]) {
-    const UNROLL: usize = 1000;
     assert!(
         fib_n >= UNROLL && fib_n.is_multiple_of(UNROLL),
         "fib_n must be a positive multiple of {UNROLL}"
