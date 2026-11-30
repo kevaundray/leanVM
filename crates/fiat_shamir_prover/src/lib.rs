@@ -9,10 +9,9 @@
 //! the capacity carries over. A fifth scalar, or a challenge, permutes what is waiting; every
 //! challenge takes a permutation of its own and is the first two lanes of its output. A grinding
 //! nonce waits like a scalar, and the challenge drawn next carries the proof of work in its
-//! permutation's third lane, so a grind costs no permutation of its own. So sending
-//! a round's coefficients and drawing its challenge is one permutation, and a guest replays it as
-//! one `KECCAK` instruction whose rate cells are the scalars and whose capacity cells are the
-//! previous output's.
+//! permutation's third lane. With no scalars pending, absorbing `m` scalars (nonce included)
+//! and drawing the next challenge uses `max(1, ceil(m / 4))` permutations. Each takes one
+//! `KECCAK` instruction in the recursion guest.
 
 pub mod merkle;
 mod transcript;
@@ -294,6 +293,35 @@ mod tests {
             expected_state.absorb(E::new(good, 0), DS_POW_NONCE);
             assert_eq!(clone.sample(), expected_state.sample());
             assert_eq!(clone.sample(), expected_state.sample());
+        }
+    }
+
+    #[test]
+    fn replay_at_the_nonce_block_boundary() {
+        for n in [3, 4, 47] {
+            let mut sponge = State::new([0; 4], [0; 4]);
+            for i in 0..n {
+                sponge.observe(f(i as u64));
+            }
+            let nonce = sponge.grind::<Sequential>(3).unwrap();
+            let challenge = sponge.sample();
+
+            let mut state = [0; STATE_LANES];
+            keccak256::keccak_f(&mut state); // Seed, outside the message.
+            for first in (0..=n).step_by(RATE_SCALARS) {
+                state[..RATE_LANES].fill(0);
+                for (j, i) in (first..=n).take(RATE_SCALARS).enumerate() {
+                    let (value, tag) = if i == n {
+                        (E::new(nonce, 0), 4)
+                    } else {
+                        (f(i as u64), 1)
+                    };
+                    state[4 * j..4 * j + 4].copy_from_slice(&[value.c0, value.c1, 0, tag]);
+                }
+                keccak256::keccak_f(&mut state);
+            }
+            assert_eq!(challenge, E::new(state[0], state[1]), "{n} coefficients and a nonce");
+            assert_eq!(state[2] & 7, 0);
         }
     }
 
