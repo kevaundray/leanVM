@@ -215,4 +215,68 @@ mod tests {
         assert_eq!(Proof::from_bytes(&bytes), Some(proof));
         assert_eq!(Proof::from_bytes(&[&bytes[..], &[0]].concat()), None);
     }
+
+    /// A phase in its encoding: the queries, the three sizes, the rows and the siblings, as given.
+    fn phase(queries: &[u32], sizes: [u32; 3], rows: &[u64], siblings: usize) -> Vec<u8> {
+        let mut out = (queries.len() as u32).to_le_bytes().to_vec();
+        out.extend(queries.iter().chain(&sizes).flat_map(|value| value.to_le_bytes()));
+        out.extend(rows.iter().flat_map(|word| word.to_le_bytes()));
+        out.extend(vec![7u8; 32 * siblings]);
+        out
+    }
+
+    /// An empty stream, then these phases.
+    fn proof_of(phases: &[Vec<u8>]) -> Vec<u8> {
+        [
+            &0u32.to_le_bytes()[..],
+            &(phases.len() as u32).to_le_bytes(),
+            &phases.concat(),
+        ]
+        .concat()
+    }
+
+    /// Every bound decoding takes is its own: bytes that break one bound alone, and would decode without it, are
+    /// refused. The control is the same bytes within the bound.
+    #[test]
+    fn decoding_refuses_each_bound_alone() {
+        // One query at position 0 of a tree of height 0, its leaf one word: the least phase.
+        let least = phase(&[0], [0, 1, 1], &[1], 0);
+        let tall = |height: u32| phase(&[0], [height, 1, 1], &[1], height as usize);
+        let wide = |words: u32| phase(&[0], [0, words, words], &vec![1; words as usize], 0);
+        let accepted = [
+            ("eight phases", proof_of(&vec![least.clone(); MAX_PHASES])),
+            ("256 queries", proof_of(&[phase(&[0; MAX_QUERIES], [0, 1, 1], &[1], 0)])),
+            ("height 32", proof_of(&[tall(MAX_HEIGHT as u32)])),
+            ("64 leaf words", proof_of(&[wide(MAX_LEAF_WORDS as u32)])),
+            (
+                "a leaf whose zero prefix is dropped",
+                proof_of(&[phase(&[0], [0, 2, 1], &[1], 0)]),
+            ),
+        ];
+        for (what, bytes) in accepted {
+            assert!(Proof::from_bytes(&bytes).is_some(), "{what}");
+        }
+        let refused = [
+            ("nine phases", proof_of(&vec![least; MAX_PHASES + 1])),
+            (
+                "257 queries",
+                proof_of(&[phase(&[0; MAX_QUERIES + 1], [0, 1, 1], &[1], 0)]),
+            ),
+            ("height 33", proof_of(&[tall(MAX_HEIGHT as u32 + 1)])),
+            ("65 leaf words", proof_of(&[wide(MAX_LEAF_WORDS as u32 + 1)])),
+            (
+                "rows wider than the leaf",
+                proof_of(&[phase(&[0], [0, 1, 2], &[1, 1], 0)]),
+            ),
+            ("a position past the tree", proof_of(&[phase(&[1], [0, 1, 1], &[1], 0)])),
+            ("an empty phase", proof_of(&[phase(&[], [0, 1, 0], &[], 0)])),
+            (
+                "a zero word kept in every leaf",
+                proof_of(&[phase(&[0], [0, 2, 2], &[0, 1], 0)]),
+            ),
+        ];
+        for (what, bytes) in refused {
+            assert_eq!(Proof::from_bytes(&bytes), None, "{what}");
+        }
+    }
 }

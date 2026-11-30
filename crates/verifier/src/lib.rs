@@ -392,4 +392,23 @@ mod tests {
             Err(VerifierError::CommittedSize)
         );
     }
+
+    /// A shape the reduction is not sized for is refused before anything is read: fewer steps than a block, a depth
+    /// that is zero or does not divide the rounds, a stack outside the PCS window either side.
+    #[test]
+    fn verify_keccak_batch_refuses_unsized_shapes() {
+        let proof = Proof::from_bytes(&[0u8; 8]).expect("empty proof decodes");
+        for (log_steps, depth) in [(8, 12), (8, 1), (10, 0), (10, 5), (9, 12), (25, 12)] {
+            assert_eq!(
+                verify_keccak_batch(&[0; 32], log_steps, depth, MIN_LOG_INV_RATE, &proof),
+                Err(VerifierError::CommittedSize),
+                "log_steps {log_steps}, depth {depth}"
+            );
+        }
+        // The control: a shape in range reads the proof, which is empty.
+        assert_eq!(
+            verify_keccak_batch(&[0; 32], 10, 12, MIN_LOG_INV_RATE, &proof),
+            Err(VerifierError::StreamExhausted)
+        );
+    }
 }
