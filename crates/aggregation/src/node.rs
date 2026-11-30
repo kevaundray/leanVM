@@ -87,7 +87,7 @@ pub fn aggregate<P: Prover>(
     if !children.iter().all(|(claims, _)| is_sorted(claims)) {
         return Err(AggregateError::InvalidChild);
     }
-    if declare.is_some_and(|claims| !is_sorted(claims)) {
+    if declare.is_some_and(|claims| !is_sorted(claims)) && !super::coverage::as_given() {
         return Err(AggregateError::InvalidInput(
             "the requested claim lists are not strictly sorted",
         ));
@@ -293,6 +293,8 @@ pub fn aggregate<P: Prover>(
 /// once per message, and one claim needs one signature, whatever leaf index a leanXMSS one carries. Returns the claims.
 fn sorted_claims<K: Ord + Copy, S>(raw: &mut Vec<(K, [u8; 32], S)>) -> Vec<(K, [u8; 32])> {
     raw.sort_by_key(|(pk, message, _)| (*pk, *message));
-    raw.dedup_by_key(|(pk, message, _)| (*pk, *message));
+    if !super::coverage::as_given() {
+        raw.dedup_by_key(|(pk, message, _)| (*pk, *message));
+    }
     raw.iter().map(|(pk, message, _)| (*pk, *message)).collect()
 }

@@ -1,4 +1,5 @@
 use super::cells::{count, pack_16_bytes};
+use super::coverage::AS_GIVEN;
 use super::deferred::{DeferredBytecodeClaim, bytecode_sums, bytecode_value, bytecode_vars};
 use super::error::AggregateError;
 use super::guest::{GUEST_SOURCE, compile_guest, unified_guest};
@@ -897,5 +898,45 @@ fn malformed_raw_signatures_are_errors() {
             aggregate(&[], xmss, sphincs, None, OutputClaims::All).err(),
             Some(AggregateError::InvalidSignature)
         );
+    }
+}
+
+/// The guest proves a declared list in any order, repeats included (a repeat takes a signature of its own):
+/// `AggregateProof::verify`'s sortedness check is what refuses one, its proof being otherwise valid. Without it, a
+/// receiver would take one signer's claim, declared twice, for two.
+#[test]
+fn verify_refuses_an_unsorted_or_repeated_list() {
+    let mut signers = get_signers::<StableProver>(2);
+    signers.sort_by_key(|(pk, message, _)| (*pk, *message));
+    let [a, b] = [0, 1].map(|i| (signers[i].0, signers[i].1));
+    let cases = [
+        ("sorted", signers.clone(), vec![a, b], true),
+        ("unsorted", signers.clone(), vec![b, a], false),
+        (
+            "repeated",
+            vec![signers[0].clone(), signers[0].clone()],
+            vec![a, a],
+            false,
+        ),
+    ];
+    for (what, raw, lean_xmss, sorted) in cases {
+        let declare = AggregateClaims {
+            lean_xmss,
+            ..AggregateClaims::default()
+        };
+        AS_GIVEN.set(true);
+        let node = aggregate(&[], raw, vec![], None, OutputClaims::Only(&declare));
+        AS_GIVEN.set(false);
+        let (claims, proof) = node.expect(what);
+        assert_eq!(claims, declare, "{what}: published as given");
+        // The stark proof of the statement holds, whatever the lists' form.
+        let defer = DeferredBytecodeClaim::recompute(proof.bytecode_point.clone());
+        let statement = lean_vm_core::cpu::public_input_bytes(&super::statement::statement_digest(&claims, &defer));
+        let proof = AggregateProof::from_bytes(&proof.to_bytes()).expect("decodes");
+        assert!(
+            verifier::verify_execution(unified_guest().bytecode(), &statement, &proof.proof).is_ok(),
+            "{what}: the proof is valid"
+        );
+        assert_eq!(proof.verify(&claims), sorted, "{what}");
     }
 }
