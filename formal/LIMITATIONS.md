@@ -10,6 +10,7 @@ What the end statements (`Statement/Theorems.lean`) do not prove.
 ## The rest
 
 - Classical adversaries only, no quantum security.
+- leanXMSS and leanSPHINCS are proved for one key (`StronglyUnforgeable`, `Statement/SufCma.lean`). Against `N` keys, the generic reduction to one key guesses the attacked key and itself computes the other keys' key generation and signing, which the one-key game charges to `q`: the bound becomes `N · (q + h + slack) · 2^-127`, `h` those calls, so `(q + h + slack) · 2^-107` at `2^20` keys.
 - No Keccak-256 collision is found in the guest's execution.
 - The Rust verifier and prover are tested against the Lean, not proved equal to it.
 - Guest completeness is proved only within the deployed capacities (16 children, `2^17` claims, 2048 leanXMSS and 512 leanSPHINCS signatures).
