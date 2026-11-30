@@ -2,7 +2,7 @@
 
 leanXMSS and leanSPHINCS signatures, their aggregation, and the consensus VRF tree, for Python, Node.js, Java, .NET, Go, Zig and Nim.
 
-An aggregate's bytes are the proof only: send its claims (public key, message) alongside.
+An aggregate's bytes are the proof only: send its claims (public key, message) alongside. The bindings neither make nor import proofs carrying a leanDA blob commitment: a proof made with `lean_vm` directly whose statement includes one is rejected when imported from bytes, whatever claims are passed.
 
 ## Install
 
